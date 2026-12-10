@@ -10,19 +10,19 @@ und ca-bundle.crt sucht er neben seiner EXE (GetModuleFileName), die Ausgabe sch
 aktuelle Verzeichnis (getcwd): "HeadRush <Modell> Firmware Updater (NAM mod).exe", danach die
 unveraenderte Kopie "... (stock).exe".
 
-macOS (Quelle v0.1.6): "headrush-nam-gui-macos" (tar.gz, braucht SDL2 aus Homebrew) schreibt
+macOS (Quelle v0.3.1): "nam-mod-gui-macos" (tar.gz, braucht SDL2 aus Homebrew) schreibt
 "<Name der offiziellen .app> (NAM mod).app" + "(stock).app", z. B. "HeadRush MX5 2.7 Firmware
-Updater (NAM mod).app". Linux: "headrush-nam-gui-linux" (braucht libSDL2) schreibt nur
+Updater (NAM mod).app". Linux: "nam-mod-gui-linux" (braucht libSDL2) schreibt nur
 "Update_nam.img" (kein Updater - das Modell prueft patcher.build am FIT-Kopf)."""
 import glob, json, os, shutil, subprocess, sys, tarfile, time, urllib.request, zipfile
 
 REPO = 'lolgab/headrush-nam-mod'
 if sys.platform == 'win32':
-    ASSET, EXE, SUFFIX = 'headrush-nam-gui-windows.zip', 'headrush-nam-gui-windows.exe', '.exe'
+    ASSET, EXE, SUFFIX = 'nam-mod-gui-windows.zip', 'nam-mod-gui-windows.exe', '.exe'
 elif sys.platform == 'darwin':
-    ASSET, EXE, SUFFIX = 'headrush-nam-gui-macos.tar.gz', 'headrush-nam-gui-macos', '.app'
+    ASSET, EXE, SUFFIX = 'nam-mod-gui-macos.tar.gz', 'nam-mod-gui-macos', '.app'
 else:
-    ASSET, EXE, SUFFIX = 'headrush-nam-gui-linux.tar.gz', 'headrush-nam-gui-linux', None
+    ASSET, EXE, SUFFIX = 'nam-mod-gui-linux.tar.gz', 'nam-mod-gui-linux', None
 LINUX_IMG = 'Update_nam.img'
 OUT_GLOB = 'HeadRush * Firmware Updater (NAM mod)%s' % (SUFFIX or '')
 MX5_NAME = 'HeadRush MX5 Firmware Updater (NAM mod).exe'
