@@ -105,14 +105,14 @@ class Bridge:
                 if long_hdr and len(d) >= 9:   # <teil hi> <teil lo> <teile hi> <teile lo>
                     total = d[7] << 7 | d[8]
                     parts[d[5] << 7 | d[6]] = "".join(chr(b) for b in d[9:])
-                    deadline = time.time() + timeout
+                    deadline = time.time() + (timeout if len(parts) == 1 else min(timeout, self.PART_GAP))
                     if len(parts) < total:
                         continue
                     body = "".join(parts[i] for i in range(total))
                 elif not long_hdr and self._is_chunk(d):
                     total = d[6]
                     parts[d[5]] = "".join(chr(b) for b in d[7:])
-                    deadline = time.time() + timeout
+                    deadline = time.time() + (timeout if len(parts) == 1 else min(timeout, self.PART_GAP))
                     if len(parts) < total:
                         continue
                     body = "".join(parts[i] for i in range(total))
@@ -129,6 +129,7 @@ class Bridge:
         raise BridgeError("Keine Antwort vom Geraet")
 
     RETRY_PING = 1.0   # s: Ping vor dem Wiederholen einer ausgebliebenen Antwort
+    PART_GAP = 5.0     # s: nach dem ersten Teil hoechstens so lange auf das naechste warten
 
     def _retry(self, fn, *a):
         """Einmal wiederholen, wenn eine Antwort ausblieb oder unvollstaendig war. Blieb sie ganz
@@ -209,10 +210,11 @@ class Bridge:
 
     def sql(self, query, timeout=20.0):
         """Nur-Lese-Abfrage der Rig-Datenbank (Bruecke 0.3). Liefert die Zeilen als
-        Liste von dicts; Fehler der Datenbank kommen als BridgeError."""
+        Liste von dicts; Fehler der Datenbank kommen als BridgeError. Eine unterwegs
+        verlorene Teilantwort wird einmal wiederholt (Lesen ist gefahrlos)."""
         if not self.v3:
             raise BridgeError("SQL-Abfragen benoetigen die Firmware-Bruecke 0.3")
-        return self._db(0x08, query, timeout)
+        return self._retry(self._db, 0x08, query, timeout)
 
     def sql_write(self, statements, timeout=30.0):
         """Schreibende SQL-Anweisungen (Bruecke 0.4). Der Dienst fuehrt sie als eine
