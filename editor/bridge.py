@@ -40,6 +40,7 @@ class Bridge:
         self.inp = mido.open_input(in_name)
         self.out = mido.open_output(out_name)
         self.seq = 0
+        self.api = getattr(self.out, "api", "")   # MIDI-Backend, z. B. LINUX_ALSA
         self.v2 = None      # None = unbekannt, per ping() ermittelt
         self.v3 = False     # Datenbankdienst (SQL) vorhanden
         self.v4 = False     # Datenbankdienst schreibt (SQL-Transaktionen, Aktionen)
@@ -250,6 +251,8 @@ class Bridge:
     SQLITE = "/usr/Evil/Scripts/mx5bridge-sqlite3"
     FILE_PAGE = 192 * 1024      # Bytes je Lese-Anfrage (base64 ~256 KB Antwort, ~1,5 s)
     FILE_CHUNK = 48 * 1024      # Bytes je Schreib-Anfrage (base64 64 KB Anfrage)
+    LINUX_FILE_CHUNK = 2800     # Linux/ALSA: an einer Hardware-Port kommen nur ~4 KB je SysEx an
+                                # (gemessen: 4057 Bytes ja, 4087 Bytes nein); JACK-Limit ist 16 KB
 
     def _shell6(self, script, timeout=70.0):
         """Shell-Skript (auch mehrzeilig) per Befehl SHELL: (Exit-Code, Ausgabe inkl. stderr)."""
@@ -276,12 +279,15 @@ class Bridge:
 
     def _write_file6(self, path, data, progress=None):
         q = sh_quote(path)
-        for off in range(0, max(len(data), 1), self.FILE_CHUNK):
-            part = base64.b64encode(data[off:off + self.FILE_CHUNK]).decode("ascii")
+        # ALSA-Sequencer kuerzen grosse SysEx; 2800 Bytes + base64 + Shell-Rahmen bleiben unter
+        # dem gemessenen Limit (s. LINUX_FILE_CHUNK).
+        chunk = self.LINUX_FILE_CHUNK if self.api in ("LINUX_ALSA", "UNIX_JACK") else self.FILE_CHUNK
+        for off in range(0, max(len(data), 1), chunk):
+            part = base64.b64encode(data[off:off + chunk]).decode("ascii")
             self._check6(*self._shell6("printf '%%s' '%s' | base64 -d %s %s" % (part, ">" if off == 0 else ">>", q)),
                          what="Schreiben fehlgeschlagen: %s" % path)
             if progress:
-                progress(min(len(data), off + self.FILE_CHUNK), len(data))
+                progress(min(len(data), off + chunk), len(data))
         n = int(self._check6(*self._shell6("wc -c < %s" % q), what="Datei nicht lesbar: %s" % path).strip())
         if n != len(data):
             raise BridgeError("Datei unvollstaendig geschrieben (%s statt %d Bytes): %s" % (n, len(data), path))
@@ -321,6 +327,8 @@ class Bridge:
         if self.long:
             return self._write_file6(path, data, progress)
         self._need_v3("Dateizugriffe")
+        if self.api in ("LINUX_ALSA", "UNIX_JACK"):
+            chunk = min(chunk, 1600)   # Hex ist doppelt so lang; passt sonst nicht durch ALSA
         lit = sql_lit(path)
         first = True
         for off in range(0, max(len(data), 1), chunk):
