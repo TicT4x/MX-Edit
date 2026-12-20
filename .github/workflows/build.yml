@@ -1,13 +1,18 @@
 # Builds MX-Edit and the MX5 Bridge patcher for macOS (Apple Silicon + Intel) and Linux with
 # PyInstaller and attaches them to a release when it is published. The Windows .exe files are
 # built locally (veroeffentlichen.py) and uploaded with the release.
-# Run it by hand (Actions > Build macOS and Linux > Run workflow) to get the files as artifacts.
+# Run it by hand (Actions > Build macOS and Linux > Run workflow) to get the files as artifacts;
+# with a release tag as input, files missing in that release are added (existing ones stay).
 name: Build macOS and Linux
 
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Add missing files to this release (e.g. v0.9.6); empty = artifacts only'
+        default: ''
 
 permissions:
   contents: write
@@ -18,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14          # Apple Silicon
+          - os: macos-15          # Apple Silicon
             tag: macOS-AppleSilicon
           - os: macos-15-intel    # Intel Macs
             tag: macOS-Intel
@@ -45,7 +50,7 @@ jobs:
         shell: bash
         run: |
           EV=$(sed -n 's/^APP = U.APP_NAME + " \([0-9.]*\)".*/\1/p' editor/mx5editor.py)
-          TAG="${{ github.event.release.tag_name }}"
+          TAG="${{ github.event.release.tag_name || inputs.tag }}"
           if [ -n "$TAG" ]; then EV="${TAG#v}"; fi   # release v0.9.6-beta.4 -> MX-Edit_0.9.6-beta.4_...
           BV=$(sed -n "s/^VERSION = '\([0-9.]*\)'.*/\1/p" firmware/bridgepatch.py)
           mkdir dist
@@ -66,7 +71,17 @@ jobs:
           path: dist/*
 
       - name: Attach to the release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.tag != ''
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for f in dist/*; do
+            if grep -qxF "$(basename "$f")" <<< "$have"; then
+              echo "already in $TAG: $f"
+            else
+              gh release upload "$TAG" "$f"
+            fi
+          done
