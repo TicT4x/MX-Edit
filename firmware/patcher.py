@@ -15,7 +15,7 @@ Usage:
 Reines Python 3 (Standardbibliothek); entpackt den 7z-Updater mit sevenzip.py (Rueckfall: tar.exe
 von Windows, 7z, bsdtar), schreibt das ext4-rootfs mit ext4.py (statt debugfs)
 und komprimiert mit xzblocks.py wie das Original. Was geaendert wird: bridgepatch.py."""
-import argparse, hashlib, json, lzma, os, shutil, stat, subprocess, sys, tempfile, time, urllib.request, zipfile, zlib
+import argparse, hashlib, json, lzma, os, shutil, stat, subprocess, sys, tempfile, time, zipfile, zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 # Download und Ausgabe neben das Skript bzw. die EXE (in der EXE ist HERE ein temporaerer
@@ -25,7 +25,7 @@ BASE = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else HERE
 if FROZEN and sys.platform == 'darwin':   # .app: nicht ins Programmbuendel schreiben (das liegt oft schreibgeschuetzt)
     BASE = os.path.join(os.path.expanduser('~/Downloads'), 'MX5Bridge_Patcher')
     os.makedirs(BASE, exist_ok=True)
-import bridgepatch, ext4, fitpatch, sevenzip, xzblocks
+import bridgepatch, ext4, fitpatch, httpsget, sevenzip, xzblocks
 
 MODEL_KEYS = [m['key'] for m in bridgepatch.offered()]   # mx5 (+ pedalboard, gigboard in der Testausgabe)
 UPDATER_FILES = ('FirmwareUpdater.exe', 'libusb-1.0.dll', 'Background.png')
@@ -61,7 +61,7 @@ def download(dest, model, target='win'):
         % (model['device'], 'macOS' if target == 'mac' else 'Windows'))
     say('  ' + url)
     tmp = dest + '.part'
-    with urllib.request.urlopen(url, timeout=60) as r, open(tmp, 'wb') as f:
+    with httpsget.urlopen(url, timeout=60) as r, open(tmp, 'wb') as f:
         total = int(r.headers.get('Content-Length') or 0)
         got, last = 0, 0
         while True:
@@ -223,7 +223,7 @@ def patch(raw, nam_info=None, need_nam=False, device=None):
             return b''
     files, nam = bridgepatch.plan(cat, nam_info, log=say, device=device)
     if need_nam and not nam:
-        raise Fail('This file does not contain the NAM mod. Choose the "(NAM mod).exe" made by the NAM '
+        raise Fail('This file does not contain the NAM mod. Choose the "NAM mod for ..." updater made by the NAM '
                    'installer, or untick "Use a firmware file I already have" so the patcher runs the NAM installer.')
     say('Writing %d files%s ...' % (len(files), ' (NAM mod found - kept, switchable)' if nam else ''))
     for target, (data, mode) in files.items():
@@ -322,7 +322,7 @@ def beta_note(model):
     if not model.get('beta'):
         return None
     return ('BETA: the bridge runs on the HeadRush %s (tested by users), and MX-Edit supports it as a beta '
-            '(MX-Edit 0.9.6 beta or newer; setlists/songs are not supported yet). Back up your rigs first. '
+            '(MX-Edit 0.9.6 or newer; setlists/songs are not supported yet). Back up your rigs first. '
             'If the device does not start any more: %s and flash the official updater. '
             'Please report what works and what doesn\u2019t on GitHub.' % (model['device'], model['recovery']))
 

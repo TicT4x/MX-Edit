@@ -206,7 +206,7 @@ class RigRows(tk.Canvas):
             right = w - px(12)
             if it.get("prog"):
                 t = "PC %d" % it["prog"]
-                tw = U.text_size(t, FONT_SMALL)[0]
+                tw = U.text_size_fast(t, FONT_SMALL)[0]
                 U.rrect(self, right - tw - px(12), cy - px(9), tw + px(12), px(18), px(9),
                         U.blend(ACCENT, PANEL, 0.35) if i in self.sel else CARD)
                 self.create_text(right - px(6), cy, text=t, anchor="e", font=FONT_SMALL,
@@ -217,7 +217,7 @@ class RigRows(tk.Canvas):
                                  fill=ACCENT_TXT if i in self.sel else ACCENT)
                 right -= px(18)
             name = it["name"]
-            while len(name) > 1 and U.text_size(name, FONT)[0] > right - x - px(24):
+            while len(name) > 1 and U.text_size_fast(name, FONT)[0] > right - x - px(24):
                 name = name[:-2] + "…"
             self.create_text(x + px(22), cy, text=name, anchor="w", fill=fg, font=FONT)
         if not n and self.empty_text:

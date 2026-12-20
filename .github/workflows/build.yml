@@ -33,7 +33,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install build tools
-        run: python -m pip install "pyinstaller==6.*" pillow mido python-rtmidi
+        run: python -m pip install "pyinstaller==6.*" pillow mido python-rtmidi certifi
 
       - name: Build MX-Edit
         run: python editor/werkzeuge/exe_bauen.py

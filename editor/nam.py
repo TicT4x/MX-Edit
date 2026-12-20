@@ -138,7 +138,9 @@ class NAMPage(U.Page):
         ref = nam.get("ref") or ""
         ref = "" if ref == "unbekannt" else " " + ref   # Patcher ohne Herkunftsangabe schreibt 'unbekannt'
         self.lbl_info.configure(text="NAM mod%s  ·  %s  ·  %d instance(s)  ·  %d of %d possible models"
-                                % (ref, state, nam.get("instances", 2), len(self.models), L.NAM_STEPS))
+                                % (ref, state, nam.get("instances", 2), len(self.models), L.NAM_STEPS)
+                                + ("\nRigs using the separate NAM / NAM TWO pedals are not updated when models move."
+                                   if nam.get("pedals") else ""))
         self.fill(select)
 
     def fill(self, select=None):

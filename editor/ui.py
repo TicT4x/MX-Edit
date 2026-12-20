@@ -70,6 +70,9 @@ def px(n):
     return int(round(n * S))
 
 
+_FONT_CACHE = {}   # Schrift -> tkfont.Font (text_size)
+
+
 def bind_right(w, fn, add=None):
     """Rechtsklick binden: Windows/Linux Taste 3, macOS (Tk 8.6 aqua) meldet die rechte Taste
     als Taste 2 - dort beide."""
@@ -2026,9 +2029,41 @@ def blend(colour, other, t):
     return "#%02x%02x%02x" % tuple(int(round(x * t + y * (1 - t))) for x, y in zip(a, b))
 
 
+def _font(font):
+    """(Schluessel, tkfont.Font, Zeilenhoehe) je Schrift; Font und metrics() sind Tcl-Aufrufe."""
+    key = tuple(font) if isinstance(font, (tuple, list)) else font
+    entry = _FONT_CACHE.get(key)
+    if entry is None:
+        f = tkfont.Font(font=font)
+        entry = _FONT_CACHE[key] = (f, f.metrics("linespace"))
+    return key, entry[0], entry[1]
+
+
 def text_size(text, font):
-    f = tkfont.Font(font=font)
-    return f.measure(text), f.metrics("linespace")
+    """Breite/Hoehe eines Textes in der Schrift font. tkfont.Font ist teuer (Tcl-Aufruf) - je
+    Schrift einmal anlegen und wiederverwenden; die Listen messen hunderte Namen beim Aufbau."""
+    _, f, lh = _font(font)
+    return f.measure(text), lh
+
+
+_CHAR_WIDTHS = {}   # Schrift -> {Zeichen: Breite} (text_size_fast)
+
+
+def text_size_fast(text, font):
+    """Wie text_size, aber ohne Tcl-Aufruf je Text: die Breite wird aus den einmal je Schrift
+    gemessenen Zeichenbreiten summiert (Tk misst ohne Kerning, das Ergebnis ist identisch). Fuer
+    Listen mit hunderten Eintraegen, wo font.measure sonst Sekunden kostet."""
+    key, f, lh = _font(font)
+    widths = _CHAR_WIDTHS.get(key)
+    if widths is None:
+        widths = _CHAR_WIDTHS[key] = {}
+    total = 0
+    for c in text:
+        w = widths.get(c)
+        if w is None:
+            w = widths[c] = f.measure(c)
+        total += w
+    return total, lh
 
 
 # ---------------- Einfache Widgets ----------------

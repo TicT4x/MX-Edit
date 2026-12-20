@@ -162,8 +162,14 @@ def patch_ms_remove(text):
 EVIL_START = '\tsystemd-inhibit --what=handle-power-key /usr/Evil/Evil\n'
 EVIL_RUN = re.compile(r'\tsystemd-inhibit --what=handle-power-key '
                       r'(env LD_PRELOAD=/usr/Evil/libnam_preload\.so'
-                      r'(?: NAM_HOOK_SLOT_GONK(?:_V2)?_ADDR=0x[0-9a-f]+)+ )?'
+                      r'(?: (?:NAM_HOOK_SLOT_(?:GONK|GONK_V2|ENG|ENG_INIT|ENG_REC)_ADDR|NAM_ENG_TAB_ADDR)=0x[0-9a-f]+)+ )?'
                       r'/usr/Evil/Evil\n\texitCode=\$\?\n')
+# Anxiety OD spielt NAM (GONK) und/oder eigene NAM-Pedale (ENG, ab Mod v0.2). Ohne LD_PRELOAD bleiben
+# die Slots 0, und beide Trampoline springen in den Original-Code - NAM laesst sich also abschalten.
+NAM_HIJACK, NAM_PEDALS = 'NAM_HOOK_SLOT_GONK_ADDR=', 'NAM_HOOK_SLOT_ENG_ADDR='
+# Zusatz-Mods desselben Installers, die den einzigen USB-Anschluss selbst belegen wie die Bruecke
+USB_MODS = {'/usr/Evil/Scripts/pagepedal-usb.sh': 'Footswitch page-turner',
+            '/usr/Evil/Scripts/setup-usb-console.sh': 'USB serial console / Remote screen'}
 NAM_BLOCK = '# --- NAM mod ---\n'
 NAM_LIBS = ('/usr/Evil/libnam_preload.so', '/usr/Evil/libnam_hook.so')
 NAM_INFO = '/usr/Evil/Scripts/mx5bridge-nam.txt'
@@ -232,6 +238,9 @@ def plan(cat, nam_info=None, log=print, device=None):
     found = device_of(text('/usr/Evil/Scripts/usb-otg-audio-start.sh'))
     need(device in (None, found), 'This firmware is for the HeadRush %s, not the %s' % (found, device))
     device = found
+    for p, mod in USB_MODS.items():
+        need(cat(p) == b'', 'This firmware contains the mod "%s". It uses the USB port the bridge needs, so the two '
+             'cannot be combined. Run the NAM installer again with this mod unticked' % mod)
     files = {}
     enc = lambda s: s.encode('ascii') if isinstance(s, str) else s
     files['/usr/Evil/Scripts/usb-otg-audio-start.sh'] = (enc(patch_start(text('/usr/Evil/Scripts/usb-otg-audio-start.sh'))), 0o100755)
@@ -255,7 +264,9 @@ def plan(cat, nam_info=None, log=print, device=None):
         log('NAM mod found: ' + nam.strip())
         info = nam_info or 'nam_mod_ref=unbekannt\n'
         if 'nam_instanzen=' not in info:   # z. B. Updater aus der GUI der Mod: aus der Startzeile
-            info += 'nam_instanzen=%d\n' % (4 if 'NAM_HOOK_SLOT_GONK_V2_ADDR=' in nam else 2)
+            info += 'nam_instanzen=%d\n' % (4 if 'NAM_HOOK_SLOT_GONK_V2_ADDR=' in nam else
+                                            2 if NAM_HIJACK in nam else 0)   # 0: nur eigene NAM-Pedale
+        info += 'nam_pedale=%d\n' % (NAM_PEDALS in nam)
         info += 'startzeile=%s' % nam.strip().replace('systemd-inhibit --what=handle-power-key ', '') + '\n'
         files[NAM_INFO] = (info.encode('ascii'), 0o100644)
     for kind in ('Device', 'Assignments'):

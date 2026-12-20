@@ -25,7 +25,7 @@ More details and troubleshooting: [INSTALL.md](INSTALL.md).
 **0. Back up your rigs.** On the MX5, enable *USB transfer mode* (Global Settings) and copy the
 `Rigs`, `Setlists`, `Blocks` and `Impulse Responses` folders to your PC.
 
-**1. Download** `MX5Bridge_0.7_Patcher.exe` and `MX-Edit_0.9.exe` from the
+**1. Download** `MX5Bridge_0.7_Patcher.exe` and `MX-Edit_0.9.6.exe` from the
 [latest release](../../releases/latest). Nothing has to be installed, Python is not needed.
 Windows SmartScreen may warn about an unknown publisher: *More info › Run anyway*.
 
@@ -35,9 +35,11 @@ Windows SmartScreen may warn about an unknown publisher: *More info › Run anyw
   and adds the bridge (1–2 minutes).
 - **Bridge + NAM mod:** tick **Also install the NAM mod**, then click **Build updater**.
   A second window opens – the NAM mod's own installer:
-  1. choose **MX5** and the number of instances, click **Install NAM Mod**,
-  2. **then just wait.** ⚠️ **Do not click "Open"** in the NAM installer and do not run the
-     `… (NAM mod).exe` it creates – that one has **no bridge**.
+  1. choose **MX5** and tick **Make Anxiety OD run NAM** (the one MX-Edit supports). Leave the
+     page-turner, USB console and remote screen unticked – they need the USB port the bridge uses,
+  2. accept the risk and click **Install**,
+  3. **then just wait.** ⚠️ **Do not click "Open"** in the NAM installer and do not run the
+     `NAM mod for HeadRush ….exe` it creates – that one has **no bridge**.
      The patcher **closes the NAM installer by itself** and adds the bridge on top.
 
 When the patcher says **Updater ready**, you have `MX5Bridge_0.7_Updater` (or
@@ -53,7 +55,7 @@ When the patcher says **Updater ready**, you have `MX5Bridge_0.7_Updater` (or
 
 Your rigs, setlists, presets and IRs stay on the device.
 
-**4. Start the editor.** Double-click `MX-Edit_0.9.exe`. About 10 seconds after the MX5 has
+**4. Start the editor.** Double-click `MX-Edit_0.9.6.exe`. About 10 seconds after the MX5 has
 started, the editor connects by itself. With NAM, manage your `.nam` models with the **NAM**
 button in the editor's left bar.
 
@@ -61,7 +63,7 @@ button in the editor's left bar.
 > the bridge is not. Just flash `MX5Bridge_0.7_NAM_Updater` afterwards (step 3).
 >
 > **Already have an updater from the NAM installer**
-> (`HeadRush MX5 Firmware Updater (NAM mod).exe`)? Tick both boxes in the patcher
+> (`NAM mod for HeadRush mx5 Firmware Updater.exe`)? Tick both boxes in the patcher
 > (*Use a firmware file I already have* + *Also install the NAM mod*) and choose that file.
 >
 > **Back to stock:** run the official HeadRush MX5 2.7 updater the same way. If the device no
@@ -71,10 +73,11 @@ button in the editor's left bar.
 ### macOS and Linux
 
 MX-Edit and the patcher are also built for **macOS** (Apple Silicon and Intel) and **Linux**
-(x86-64). These builds are new and have **not been tested on a real Mac or a Linux PC with the
-device yet** – please [report](../../issues) how they work for you.
+(x86-64). I cannot test these builds on a real Mac or Linux PC with the device myself. Users have
+installed the bridge from a Mac and used the editor with an MX5 on Linux, but expect rough edges and
+please [report](../../issues) how they work for you.
 
-- **Downloads** (from the same release): `MX-Edit_0.9_macOS-AppleSilicon.zip` /
+- **Downloads** (from the same release): `MX-Edit_0.9.6_macOS-AppleSilicon.zip` /
   `…_macOS-Intel.zip` / `…_Linux-x64.tar.gz`, and the patcher with the same endings
   (`MX5Bridge_0.7_Patcher_…`).
 - **macOS:** unzip and start the apps. They are not signed by Apple, so macOS blocks them the
@@ -82,8 +85,7 @@ device yet** – please [report](../../issues) how they work for you.
   macOS: right-click the app › *Open*). The patcher downloads the official **Mac** updater from
   HeadRush and writes `MX5Bridge 0.7 Firmware Updater.app` into `Downloads/MX5Bridge_Patcher`.
   Flash it like in step 3 (*Start firmware updater*); it may need the same *Open Anyway* step.
-  For the NAM mod, its installer needs SDL2 from [Homebrew](https://brew.sh): `brew install sdl2`
-  (Intel Macs: `brew install curl xz sdl2`).
+  The NAM mod's installer may need *Open Anyway*, too.
 - **Linux:** unpack, then start `./MX-Edit` and `./MX5Bridge_Patcher`. **HeadRush has no firmware
   updater for Linux**, so the patcher builds the **Windows** updater folder (`MX5Bridge_0.7_Updater`).
   Flash it from a Windows PC, a Mac (run the patcher there) or a Windows virtual machine with the
@@ -97,8 +99,8 @@ The Pedalboard is supported **as a beta**. Testers have confirmed that the bridg
 MX-Edit was adapted from their diagnosis logs, but I don't own a Pedalboard, so the editor has not
 been run on a real one by me. Please [report](../../issues) what works and what doesn't.
 
-- **Downloads:** take `MX5Bridge_0.7_Patcher.exe` and `MX-Edit_0.9.6-beta…exe` from the newest
-  **pre-release** on the [releases page](../../releases) (the *latest* release is MX5 only).
+- **Downloads:** the same files as for the MX5, from the [latest release](../../releases/latest)
+  (v0.9.6 or newer).
 - **Patcher:** under **Device**, choose **Pedalboard (beta)**. It downloads the official
   *HeadRush Pedalboard 2.7* updater and creates `HeadRush_Bridge_0.7_Pedalboard_Updater`. The
   button in the firmware updater is called **Install HeadRush Bridge 0.7**. Flash it like in step 3
@@ -111,10 +113,10 @@ been run on a real one by me. Please [report](../../issues) what works and what 
 - **Back to stock:** run the official HeadRush Pedalboard 2.7 updater. If the device no longer
   starts, hold **footswitches 1 + 8** while switching it on (recovery mode). Don't try other
   footswitch combinations at power-on – one of them may be a factory reset.
-- The **Gigboard** is not supported (no diagnosis log so far). Owners can help with the tools in
+- The **Gigboard** is not supported yet. Owners can help with the tools in
   the [testing repository](https://github.com/TicT4x/MX-Edit-Testing).
 
-The editor and the patcher are also available as Python source (`MX-Edit_0.9.zip`,
+The editor and the patcher are also available as Python source (`MX-Edit_0.9.6.zip`,
 `MX5Bridge_0.7_Patcher.zip`), see [INSTALL.md](INSTALL.md#run-from-source-optional).
 
 ## What the editor can do
@@ -139,7 +141,7 @@ The editor and the patcher are also available as Python source (`MX-Edit_0.9.zip
   `.setlist` and `.block` files the MX5 writes in USB transfer mode.
 - **Offline mode**: edit `.rig` files from a backup without the device.
 - **Optional NAM support**: works together with the
-  [HeadRush NAM mod by lolgab](https://github.com/lolgab/headrush-nam-mod). It manages NAM
+  [HeadRush NAM mod by lolgab](https://github.com/lolgab/mods-for-legacy-headrush). It manages NAM
   models and shows NAM blocks as amps. Turning NAM off and on needs a restart of the device app.
 - Reconnects on its own when the device restarts or the cable is pulled.
 
@@ -198,14 +200,14 @@ regression test (`editor/werkzeuge/regressionstest.py`, 30 steps) that runs agai
 device. It is a hobby project: expect rough edges, and keep a backup of your rigs
 (*⋯ › Back up everything* in the editor).
 
-- Developed on Windows 10/11; the macOS and Linux builds are new and untested on real hardware
-- Made for the MX5. **HeadRush Pedalboard: beta** (patcher and MX-Edit 0.9.6 beta) – the bridge
+- Developed on Windows 10/11; the macOS and Linux builds are not tested by me on real hardware
+- Made for the MX5. **HeadRush Pedalboard: beta** (patcher and MX-Edit 0.9.6 or newer) – the bridge
   runs on it (confirmed by testers), the editor was built from their diagnosis logs and has not been
   run by me on a real Pedalboard. It works on *All Rigs* there (Pedalboard setlists hold songs, which
   it does not support yet); chain, parameters, block presets, saving, the 8 footswitches, pedals,
   tuner, looper and IRs should work. See [HeadRush Pedalboard (beta)](#headrush-pedalboard-beta) and
   please [report](../../issues) what works.
-- Gigboard: not supported yet (no diagnosis log so far).
+- Gigboard: not supported yet.
 
 ## Disclaimer
 
@@ -216,7 +218,7 @@ This only works with custom firmware. I wouldn't advise installing random stuff 
 - MX5 Bridge and MX-Edit: [MIT licence](LICENSE).
 - [`firmware/bin/sqlite3`](firmware/bin): a static ARM build of [SQLite](https://sqlite.org)
   (public domain), built with `firmware/tools/build-sqlite3.sh`.
-- NAM support uses the [HeadRush NAM mod](https://github.com/lolgab/headrush-nam-mod) by lolgab
+- NAM support uses the [HeadRush NAM mod](https://github.com/lolgab/mods-for-legacy-headrush) by lolgab
   (GPLv3). It is **not included**: the NAM mod's own installer or `firmware/tools/nam-mod.sh`
   fetches it from its repository.
 - The model icons are original flat drawings, not HeadRush artwork.

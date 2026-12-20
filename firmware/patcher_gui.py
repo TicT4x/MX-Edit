@@ -23,11 +23,12 @@ MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
 SANS = "Segoe UI" if WIN else ("Helvetica Neue" if MAC else "DejaVu Sans")
 MONO = "Consolas" if WIN else ("Menlo" if MAC else "DejaVu Sans Mono")
 # was der NAM-Installer auf diesem System baut (naminstaller.SUFFIX) - fuer die Texte
-NAM_OUT = {".exe": "Firmware Updater (NAM mod).exe", ".app": "2.7 Firmware Updater (NAM mod).app"}.get(
+NAM_OUT = {".exe": "Firmware Updater.exe", ".app": "2.7 Firmware Updater.app"}.get(
     naminstaller.SUFFIX)
-NAM_STEPS = ("1.  Choose MX5 and the number of NAM instances.\n"
-             "2.  Click “Install NAM Mod”.\n"
-             "3.  Wait. Do NOT click “Open” in the NAM installer – that updater has no bridge.\n"
+NAM_STEPS = ("1.  Choose MX5 and tick “Make Anxiety OD run NAM” (MX-Edit supports this one).\n"
+             "2.  Leave page-turner, USB console and remote screen unticked – they need the USB port too.\n"
+             "3.  Accept the risk and click “Install”.\n"
+             "4.  Wait. Do NOT click “Open” in the NAM installer – that updater has no bridge.\n"
              "     The patcher closes the NAM installer by itself and adds the bridge.")
 
 
@@ -45,7 +46,7 @@ def open_path(p):
 
 # Geraete in der Reihenfolge der Auswahl (bridgepatch.MODELS: MX5 geprueft, die anderen experimentell)
 MODELS = bridgepatch.offered()      # Hauptausgabe: MX5 + Pedalboard (Beta), Testausgabe auch Gigboard
-NAM_URL = "https://github.com/lolgab/headrush-nam-mod"
+NAM_URL = "https://github.com/lolgab/mods-for-legacy-headrush"
 VERSION = bridgepatch.VERSION
 
 
@@ -263,7 +264,7 @@ class PatcherApp(tk.Tk):
         self.lbl_nam_steps = tk.Label(self.nam_howto, text=NAM_STEPS, bg=WARN_BG, fg=TEXT, font=(SANS, 10),
                                       anchor="w", justify="left", wraplength=px(600))
         self.lbl_nam_steps.pack(fill="x", pady=(px(4), 0))
-        self.note(c, "NAM mod by lolgab (GPLv3) · github.com/lolgab/headrush-nam-mod", link=NAM_URL)
+        self.note(c, "NAM mod by lolgab (GPLv3) · github.com/lolgab/mods-for-legacy-headrush", link=NAM_URL)
 
         c = self.card(self.opts, "Output")
         row = tk.Frame(c, bg=PANEL)
@@ -338,7 +339,7 @@ class PatcherApp(tk.Tk):
             self.file_row.pack(fill="x", pady=(px(8), 0), before=self.note_file)
             self.lbl_file.configure(text=self.file or "No file chosen", fg=TEXT if self.file else DIM)
             if nam:
-                made = "“HeadRush %s %s”" % (dev, NAM_OUT) if NAM_OUT else "“Update_nam.img”"
+                made = "“NAM mod for HeadRush %s %s”" % (dev, NAM_OUT) if NAM_OUT else "“Update_nam.img”"
                 txt = ("Choose the %s that the NAM installer made. "
                        "To let the patcher run the NAM installer instead, untick this box." % made)
             else:
@@ -356,7 +357,7 @@ class PatcherApp(tk.Tk):
             self.nam_howto.pack(fill="x", pady=(px(10), 0), after=self.note_nam)
         elif nam:
             self.note_nam.configure(text="The chosen file must already contain the NAM mod. Install only the "
-                                         "updater the patcher makes – the “(NAM mod)” file alone has no bridge.")
+                                         "updater the patcher makes – the “NAM mod for …” file alone has no bridge.")
         if not (nam and not use_file):
             self.nam_howto.pack_forget()
         if not nam:
@@ -570,7 +571,7 @@ class PatcherApp(tk.Tk):
                      "3. Run FirmwareUpdater.exe and click “Install %s”. Do not disconnect the %s until it has "
                      "finished and restarted." % (dev, dev, title, dev))
         if model.get("beta"):
-            steps += ("\n4. Then connect it to MX-Edit 0.9.6 beta or newer. %s support is a beta – please "
+            steps += ("\n4. Then connect it to MX-Edit 0.9.6 or newer. %s support is a beta – please "
                       "report what works and what doesn’t on GitHub (github.com/TicT4x/MX-Edit/issues)." % dev)
         if not model["tested"]:
             steps += ("\n4. Afterwards please run the device diagnosis (HeadRush_Bridge_Diagnose.exe) and attach its "
@@ -585,7 +586,7 @@ class PatcherApp(tk.Tk):
                  wraplength=px(620)).pack(fill="x", pady=(px(6), px(10)))
         if nam:
             tk.Label(box, text="This updater contains NAM and the bridge. Do not use the NAM installer’s "
-                               "“(NAM mod)” updater – it has no bridge.", bg=WARN_BG, fg=WARN,
+                               "“NAM mod for …” updater – it has no bridge.", bg=WARN_BG, fg=WARN,
                      font=(SANS, 10, "bold"), anchor="w", justify="left", wraplength=px(600),
                      padx=px(12), pady=px(8)).pack(fill="x", pady=(0, px(10)))
         row = tk.Frame(box, bg=PANEL)

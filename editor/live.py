@@ -154,10 +154,20 @@ def get_compact(br, paths):
     (95 -> 55 ms bei 86 Werten). Fehlende Pfade -> {"ok": False}; wie bei infoOf fehlen Felder,
     die das Property nicht hat. Die Werte also in vorhandene Eintraege einmischen, nicht ersetzen."""
     paths = list(dict.fromkeys(paths))
+
+    def read(group):
+        try:
+            return json.loads(br.eval(_COMPACT_JS % (json.dumps(group), json.dumps(COMPACT_FIELDS))))
+        except BridgeError as e:   # Linux: Anfrage passt nicht durch den MIDI-Treiber (Bridge.max_request)
+            if "zu gross" not in str(e) or len(group) < 2:
+                raise
+            half = len(group) // 2
+            return read(group[:half]) + read(group[half:])
+
     out = {}
     for i in range(0, len(paths), COMPACT_GROUP):
         group = paths[i:i + COMPACT_GROUP]
-        for p, v in zip(group, json.loads(br.eval(_COMPACT_JS % (json.dumps(group), json.dumps(COMPACT_FIELDS))))):
+        for p, v in zip(group, read(group)):
             if not v:
                 out[p] = {"ok": False, "err": "keine Eigenschaft: " + p}
                 continue
@@ -2125,10 +2135,10 @@ NAM_TRIM_DB = 12.0               # Tone/Level ueber 50 %: bis zu +12 dB (NAM_TRI
 
 
 def nam_status(br):
-    """NAM-Zustand des Geraets: {installed, on, active, auto_off, ref, instances}. installed=False
+    """NAM-Zustand des Geraets: {installed, on, active, auto_off, ref, instances, pedals}. installed=False
     fuer Firmware ohne NAM oder Bruecke vor 0.7. on = beim naechsten App-Start, active = die
     laufende App wurde mit NAM gestartet."""
-    off = {"installed": False, "on": False, "active": False, "auto_off": False, "ref": "", "instances": 0}
+    off = {"installed": False, "on": False, "active": False, "auto_off": False, "ref": "", "instances": 0, "pedals": False}
     if br.vnum < (0, 7):
         return off
     st = br.action("status")
@@ -2142,12 +2152,12 @@ def nam_status(br):
         inst = 2
     return {"installed": True, "on": bool(st.get("nam_on")), "active": bool(st.get("nam_active")),
             "auto_off": bool(st.get("nam_auto_off")), "ref": st.get("nam_ref") or info.get("nam_mod_ref", ""),
-            "instances": inst}
+            "instances": inst, "pedals": info.get("nam_pedale") == "1"}   # pedals: eigene Bloecke NAM / NAM TWO
 
 
 def nam_modules(nam):
     """Blocknamen, die NAM spielen (leer, wenn NAM in der laufenden App nicht aktiv ist)."""
-    if not nam or not nam.get("active"):
+    if not nam or not nam.get("active") or nam.get("instances", 2) < 2:   # 0 = nur die eigenen Pedale der Mod
         return ()
     return NAM_V1 + (NAM_V2 if nam.get("instances", 2) >= 4 else ())
 
@@ -2298,7 +2308,7 @@ def nam_remap(br, nam, mapping):
         stmts.append("update %s set content = json_set(content, %s, %s) where json_extract(content, %s) is not null "
                      "and %s in (%s)%s;" % (table, sql_lit(path), case, sql_lit(path), v,
                                             ",".join(str(a) for a in sorted(mapping)), cond))
-    return br.sql_write("\n".join(stmts))
+    return br.sql_write("\n".join(stmts)) if stmts else 0
 
 
 def nam_apply(br, nam, old, final, delete=(), replace=None, progress=None):
@@ -2712,6 +2722,19 @@ _HW_JS = ('var V = %s, E = %s, S = %s, P = %s, o = {v: {}, e: {}, s: {}, p: {}};
           'return JSON.stringify(o);')
 
 
+def _hw_eval(br, vals, lists, scenes, presets):
+    """_HW_JS ausfuehren; passt die Anfrage nicht durch den MIDI-Treiber (Linux), in zwei Haelften."""
+    parts = (vals, lists, scenes, presets)
+    try:
+        return json.loads(br.eval(_HW_JS % (tuple(json.dumps(x) for x in parts) + (SLOTS,))))
+    except BridgeError as e:
+        if "zu gross" not in str(e) or max(map(len, parts)) < 2:
+            raise
+    a = _hw_eval(br, *[x[:len(x) // 2] for x in parts])
+    b = _hw_eval(br, *[x[len(x) // 2:] for x in parts])
+    return {k: dict(a[k], **b[k]) for k in a}
+
+
 def read_hardware(br):
     """Alle Hardware-Zuweisungen des aktiven Rigs lesen (Werte, Auswahllisten, Scenes) - in
     einem eval statt ~55 Einzelanfragen."""
@@ -2728,7 +2751,7 @@ def read_hardware(br):
         vals.append(base + "/PedalMode")
         lists.append(base + "/PedalMode")
     presets = [scene_preset_path(n, st, i) for n in FS_NUMBERS for st in (1, 2) for i in range(SLOTS)]
-    r = json.loads(br.eval(_HW_JS % (json.dumps(vals), json.dumps(lists), json.dumps(scenes), json.dumps(presets), SLOTS)))
+    r = _hw_eval(br, vals, lists, scenes, presets)
     v, e, s, pr = r["v"], r["e"], r["s"], r["p"]
 
     def scene(n, st):
@@ -2829,8 +2852,8 @@ _JS_TR = ('function tr(p) { return App.getProperty(p).translator; } '
           'var FS = %(FS)s; ')
 
 
-def _move_js(body, **kw):
-    kw.update(F=FSW, N=SLOTS, C=ENGINE + "/Chain/ModuleType", FS=json.dumps(list(FS_NUMBERS)))
+def _move_js(body, fs=None, **kw):
+    kw.update(F=FSW, N=SLOTS, C=ENGINE + "/Chain/ModuleType", FS=json.dumps(list(fs or FS_NUMBERS)))
     return (_JS_TR % kw) + body
 
 
@@ -2854,8 +2877,18 @@ def move_chain(br, desired, types):
     time.sleep(0.1)   # die Engine zieht die Scene-Eintraege verschobener Bloecke selbst nach
     # Scene-Eintraege nach Blockname wiederherstellen: nur belegte Plaetze bekommen einen Modus,
     # leere werden auf 0 gesetzt (ein Modus auf leerem Platz kann die App abstuerzen lassen)
-    res = json.loads(br.eval(_move_js(
-        'var K = %s, c = chain(), fixed = 0; '
+    def restore(fs):
+        keep = {k: v for k, v in snap["keep"].items() if int(k.split("/", 1)[0]) in fs}
+        try:
+            return json.loads(br.eval(_move_js(js % json.dumps(keep), fs)))
+        except BridgeError as e:   # Linux: Anfrage passt nicht durch den MIDI-Treiber (nichts gesendet)
+            if "zu gross" not in str(e) or len(fs) < 2:
+                raise
+        a, b = restore(fs[:len(fs) // 2]), restore(fs[len(fs) // 2:])
+        return {"chain": b["chain"], "fixed": a["fixed"] + b["fixed"]}
+
+    js = (
+        'var K = %%s, c = chain(), fixed = 0; '
         'for (var a = 0; a < FS.length; a++) for (var s = 1; s <= 2; s++) { var t = sc(FS[a], s); '
         '  for (var i = 0; i < c.length; i++) { var x = t.slot(i); '
         '    if (c[i] == "%s") { if (x.mode != 0) { x.mode = 0; fixed++; } continue; } '
@@ -2864,7 +2897,8 @@ def move_chain(br, desired, types):
         '    var p = pp(FS[a], s, i), ps = p.string || "%s", ws = w[1] || "%s"; '
         '    if (ps != ws) { p.string = ws; fixed++; } } } '
         'return JSON.stringify({chain: c, fixed: fixed});'
-        % (json.dumps(snap["keep"]), EMPTY, NO_SCENE_PRESET, NO_SCENE_PRESET, NO_SCENE_PRESET))))
+        % (EMPTY, NO_SCENE_PRESET, NO_SCENE_PRESET, NO_SCENE_PRESET))
+    res = restore(list(FS_NUMBERS))
     got = [None if m == EMPTY else m for m in res["chain"]]
     if got != list(desired):
         raise LiveError("Chain on the device: %s" % [g or "-" for g in got])

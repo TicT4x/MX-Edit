@@ -33,6 +33,12 @@ class NoReply(BridgeError):
 
 
 class Bridge:
+    # Linux: der ALSA-Sequencer reicht an einen Hardware-Port nur ~4 KB je SysEx weiter (Puffer des
+    # Kernels; gemessen von xbral, PR 5: 4057 Bytes ja, 4087 Bytes nein), der Rest geht verloren.
+    # Groessere Anfragen werden dort aufgeteilt (Dateien, Shell, Schreib-SQL) oder abgelehnt.
+    SMALL_APIS = ("LINUX_ALSA", "UNIX_JACK")
+    SMALL_SYSEX = 4000
+
     def __init__(self, in_name, out_name):
         import mido
         self.mido = mido
@@ -40,6 +46,8 @@ class Bridge:
         self.inp = mido.open_input(in_name)
         self.out = mido.open_output(out_name)
         self.seq = 0
+        # groesste Anfrage in Bytes (ganze SysEx-Nachricht), None = unbegrenzt
+        self.max_request = self.SMALL_SYSEX if getattr(self.out, "api", "") in self.SMALL_APIS else None
         self.v2 = None      # None = unbekannt, per ping() ermittelt
         self.v3 = False     # Datenbankdienst (SQL) vorhanden
         self.v4 = False     # Datenbankdienst schreibt (SQL-Transaktionen, Aktionen)
@@ -91,6 +99,8 @@ class Bridge:
         long_hdr = self.long and cmd != 0x01   # der Ping antwortet immer kurz (Version noch unbekannt)
         data = HDR + [self.seq, cmd | (0x20 if long_hdr else 0)] + \
             [ord(c) & 0x7F for c in (escape(text) if self.unicode else text)]
+        if self.max_request and len(data) + 2 > self.max_request:   # + F0/F7; gar nicht erst senden
+            raise BridgeError("Anfrage zu gross fuer den MIDI-Treiber (%d Bytes)" % (len(data) + 2))
         self.out.send(self.mido.Message("sysex", data=data))
         parts, total = {}, None
         deadline = time.time() + timeout
@@ -105,14 +115,14 @@ class Bridge:
                 if long_hdr and len(d) >= 9:   # <teil hi> <teil lo> <teile hi> <teile lo>
                     total = d[7] << 7 | d[8]
                     parts[d[5] << 7 | d[6]] = "".join(chr(b) for b in d[9:])
-                    deadline = time.time() + timeout
+                    deadline = time.time() + min(timeout, self.PART_GAP)
                     if len(parts) < total:
                         continue
                     body = "".join(parts[i] for i in range(total))
                 elif not long_hdr and self._is_chunk(d):
                     total = d[6]
                     parts[d[5]] = "".join(chr(b) for b in d[7:])
-                    deadline = time.time() + timeout
+                    deadline = time.time() + min(timeout, self.PART_GAP)
                     if len(parts) < total:
                         continue
                     body = "".join(parts[i] for i in range(total))
@@ -129,6 +139,12 @@ class Bridge:
         raise BridgeError("Keine Antwort vom Geraet")
 
     RETRY_PING = 1.0   # s: Ping vor dem Wiederholen einer ausgebliebenen Antwort
+    PART_GAP = 5.0     # s: ist der erste Teil da, hoechstens so lange auf den naechsten warten
+
+    def _fits(self, text):
+        """Passt text als eine Anfrage durch den MIDI-Treiber (max_request)?"""
+        n = len(escape(text) if self.unicode else text) + len(HDR) + 4   # + lfd. Nr., Befehl, F0/F7
+        return not self.max_request or n <= self.max_request
 
     def _retry(self, fn, *a):
         """Einmal wiederholen, wenn eine Antwort ausblieb oder unvollstaendig war. Blieb sie ganz
@@ -207,12 +223,16 @@ class Bridge:
         self._need_v2("EVAL")
         return self.request(0x07, js)[1]
 
-    def sql(self, query, timeout=20.0):
+    def sql(self, query, timeout=20.0, retry=True):
         """Nur-Lese-Abfrage der Rig-Datenbank (Bruecke 0.3). Liefert die Zeilen als
-        Liste von dicts; Fehler der Datenbank kommen als BridgeError."""
+        Liste von dicts; Fehler der Datenbank kommen als BridgeError. Ging unterwegs ein Teil
+        der Antwort verloren, wird einmal wiederholt. retry=False fuer alles, was ueber diesen
+        Kanal etwas veraendert (writefile, .system bis Bruecke 0.5) - das darf nicht doppelt laufen."""
         if not self.v3:
             raise BridgeError("SQL-Abfragen benoetigen die Firmware-Bruecke 0.3")
-        return self._db(0x08, query, timeout)
+        if not retry:
+            return self._db(0x08, query, timeout)
+        return self._retry(self._db, 0x08, query, timeout)
 
     def sql_write(self, statements, timeout=30.0):
         """Schreibende SQL-Anweisungen (Bruecke 0.4). Der Dienst fuehrt sie als eine
@@ -222,7 +242,33 @@ class Bridge:
         geaenderten Zeilen."""
         if not self.v4:
             raise BridgeError("Schreiben in die Datenbank benoetigt die Firmware-Bruecke 0.4")
+        if self.long and not self._fits(statements):
+            return self._sql_write_file(statements)
         rows = self._db(0x09, statements, timeout)
+        return rows[0].get("changes", 0) if rows else 0
+
+    def _sql_write_file(self, statements):
+        """sql_write fuer Anweisungen, die nicht in eine Anfrage passen (Linux, max_request): in
+        Stuecken als Datei hochladen, dann dieselbe Transaktion wie der Dienst (answer_write in
+        mx5bridge-db.sh) per SHELL ausfuehren - samt Sicherung vor dem ersten Schreiben."""
+        rc, _ = self._shell6("[ -e %s/backup-done ]" % self.TMP)
+        if rc != 0:
+            self.action("backup")
+        fn = "%s/pc%d.tx" % (self.TMP, self.seq)
+        tx = ("pragma foreign_keys = on;\nbegin immediate;\n%s\n;\n"
+              "select total_changes() as changes;\ncommit;\n" % statements)
+        try:
+            self._write_file6(fn, tx.encode("utf-8"))
+            rc, out = self._shell6('touch %s/written; %s -safe -bail -json -cmd ".timeout 3000" %s < %s 2>&1; '
+                                   'rc=$?; sync; exit $rc' % (self.STATE, self.SQLITE, self.DB, fn))
+        finally:
+            try:
+                self._shell6("rm -f %s" % fn)
+            except Exception:
+                pass
+        if rc != 0:
+            raise BridgeError("SQL: %s" % (out.strip()[:300] or "Exit-Code %d" % rc))
+        rows = json.loads(out) if out.strip() else []
         return rows[0].get("changes", 0) if rows else 0
 
     def action(self, name, timeout=60.0):
@@ -248,11 +294,19 @@ class Bridge:
 
     # ---------- Dateien und Shell ab Bruecke 0.6 (Befehl SHELL, Daten base64) ----------
     SQLITE = "/usr/Evil/Scripts/mx5bridge-sqlite3"
+    DB = "/media/az01-internal/Evil/evil.db"
+    STATE = "/media/az01-internal/Evil/mx5bridge"   # wie in mx5bridge-db.sh
+    TMP = "/tmp/mx5bridge"
     FILE_PAGE = 192 * 1024      # Bytes je Lese-Anfrage (base64 ~256 KB Antwort, ~1,5 s)
     FILE_CHUNK = 48 * 1024      # Bytes je Schreib-Anfrage (base64 64 KB Anfrage)
 
     def _shell6(self, script, timeout=70.0):
-        """Shell-Skript (auch mehrzeilig) per Befehl SHELL: (Exit-Code, Ausgabe inkl. stderr)."""
+        """Shell-Skript (auch mehrzeilig) per Befehl SHELL: (Exit-Code, Ausgabe inkl. stderr).
+        Passt es nicht in eine Anfrage (Linux, max_request), wird es vorher als Datei hochgeladen."""
+        if not self._fits(script):
+            fn = "%s/pc%d.sh" % (self.TMP, self.seq)
+            self._write_file6(fn, script.encode("utf-8"))
+            script = "sh %s; rc=$?; rm -f %s; exit $rc" % (fn, fn)
         rows = self._db(0x0B, script, timeout)
         r = rows[0] if rows else {}
         return int(r.get("rc", -1)), r.get("out") or ""
@@ -276,12 +330,18 @@ class Bridge:
 
     def _write_file6(self, path, data, progress=None):
         q = sh_quote(path)
-        for off in range(0, max(len(data), 1), self.FILE_CHUNK):
-            part = base64.b64encode(data[off:off + self.FILE_CHUNK]).decode("ascii")
-            self._check6(*self._shell6("printf '%%s' '%s' | base64 -d %s %s" % (part, ">" if off == 0 else ">>", q)),
+        script = "printf '%%s' '%s' | base64 -d %s %s"
+        chunk = self.FILE_CHUNK
+        if self.max_request:   # was neben Befehlsrahmen und Pfad noch hineinpasst (base64: 4 Zeichen je 3 Bytes)
+            chunk = (self.max_request - 16 - len(script % ("", ">>", q))) // 4 * 3
+            if chunk < 300:
+                raise BridgeError("Pfad zu lang: %s" % path)
+        for off in range(0, max(len(data), 1), chunk):
+            part = base64.b64encode(data[off:off + chunk]).decode("ascii")
+            self._check6(*self._shell6(script % (part, ">" if off == 0 else ">>", q)),
                          what="Schreiben fehlgeschlagen: %s" % path)
             if progress:
-                progress(min(len(data), off + self.FILE_CHUNK), len(data))
+                progress(min(len(data), off + chunk), len(data))
         n = int(self._check6(*self._shell6("wc -c < %s" % q), what="Datei nicht lesbar: %s" % path).strip())
         if n != len(data):
             raise BridgeError("Datei unvollstaendig geschrieben (%s statt %d Bytes): %s" % (n, len(data), path))
@@ -322,6 +382,8 @@ class Bridge:
             return self._write_file6(path, data, progress)
         self._need_v3("Dateizugriffe")
         lit = sql_lit(path)
+        if self.max_request:   # Hex: 2 Zeichen je Byte, der Pfad steht zweimal in der Anweisung
+            chunk = max(100, min(chunk, (self.max_request - 100 - 2 * len(lit)) // 2))
         first = True
         for off in range(0, max(len(data), 1), chunk):
             part = data[off:off + chunk].hex()
@@ -329,7 +391,7 @@ class Bridge:
                 q = "select writefile(%s, unhex('%s')) as n" % (lit, part)
             else:
                 q = "select writefile(%s, readfile(%s) || unhex('%s')) as n" % (lit, lit, part)
-            rows = self.sql(q, timeout=30.0)
+            rows = self.sql(q, timeout=30.0, retry=False)   # haengt an: nicht doppelt ausfuehren
             if not rows or rows[0].get("n") is None:
                 raise BridgeError("Schreiben fehlgeschlagen: %s" % path)
             first = False
@@ -347,7 +409,7 @@ class Bridge:
             self._check6(*self._shell6("mkdir -p %s" % sh_quote(path)), what="Ordner nicht anlegbar: %s" % path)
             return
         self._need_v3("Dateizugriffe")
-        self.sql("select writefile(%s, null, 16877) as n" % sql_lit(path))   # 040755
+        self.sql("select writefile(%s, null, 16877) as n" % sql_lit(path), retry=False)   # 040755
 
     def list_dir(self, path, recursive=False):
         """Eintraege eines Ordners: [(name, ist_ordner, mtime)], Namen relativ zu path
@@ -383,7 +445,7 @@ class Bridge:
         out, rc = "/tmp/mx5bridge/sh.out", "/tmp/mx5bridge/sh.rc"
         rows = self.sql(".system { %s ; } > %s 2>&1; echo $? > %s\n"
                         "select cast(readfile('%s') as text) as out, cast(readfile('%s') as text) as rc"
-                        % (cmd, out, rc, out, rc), timeout=timeout)
+                        % (cmd, out, rc, out, rc), timeout=timeout, retry=False)
         r = rows[0] if rows else {}
         try:
             code = int((r.get("rc") or "").strip() or -1)

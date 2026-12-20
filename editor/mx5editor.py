@@ -31,7 +31,7 @@ from tuner import TunerDialog
 from looper import LooperDialog
 from setlists import SetlistManager
 
-APP = U.APP_NAME + " 0.9"
+APP = U.APP_NAME + " 0.9.6"
 MIN_BRIDGE = (0, 5)   # Datenbank lesen/schreiben + Umlaute; aeltere Firmware wird abgelehnt
 
 

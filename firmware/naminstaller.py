@@ -1,47 +1,58 @@
 #!/usr/bin/env python3
 """NAM-Mod gefuehrt einbinden (fuer patcher_gui.py): den OFFIZIELLEN Installer der NAM-Mod
-(github.com/lolgab/headrush-nam-mod, GPLv3, wird nicht mitgeliefert) aus deren neuestem Release
-laden, in einem eigenen Arbeitsordner starten und warten, bis er dort
-"HeadRush MX5 Firmware Updater (NAM mod).exe" geschrieben hat. Der Nutzer waehlt im Installer
-MX5 + Instanzen und klickt "Install NAM Mod"; der Installer laedt die Original-Firmware selbst.
+(github.com/lolgab/mods-for-legacy-headrush, bis v0.1.6 headrush-nam-mod; GPLv3, wird nicht
+mitgeliefert) aus deren neuestem Release laden, in einem eigenen Arbeitsordner starten und warten,
+bis er dort "NAM mod for HeadRush mx5 Firmware Updater.exe" geschrieben hat. Der Nutzer waehlt im
+Installer Geraet + Mods, bestaetigt das Risiko und klickt "Install"; der Installer laedt die
+Original-Firmware selbst.
 
-Gepruefte Eigenschaften des Installers (Quelle v0.1.6, app/main.c): ignoriert Argumente; 7z.exe
+Gepruefte Eigenschaften des Installers (Quelle v0.3.3, app/main.c): ignoriert Argumente; 7z.exe
 und ca-bundle.crt sucht er neben seiner EXE (GetModuleFileName), die Ausgabe schreibt er in das
-aktuelle Verzeichnis (getcwd): "HeadRush <Modell> Firmware Updater (NAM mod).exe", danach die
-unveraenderte Kopie "... (stock).exe".
+aktuelle Verzeichnis (getcwd): "NAM mod for HeadRush <modell> Firmware Updater.exe", danach die
+unveraenderte Kopie "HeadRush <modell> Firmware Updater (stock).exe". (Bis v0.1.6 hiess die Ausgabe
+"HeadRush <modell> Firmware Updater (NAM mod).exe" - wird weiter erkannt.)
 
-macOS (Quelle v0.1.6): "headrush-nam-gui-macos" (tar.gz, braucht SDL2 aus Homebrew) schreibt
-"<Name der offiziellen .app> (NAM mod).app" + "(stock).app", z. B. "HeadRush MX5 2.7 Firmware
-Updater (NAM mod).app". Linux: "headrush-nam-gui-linux" (braucht libSDL2) schreibt nur
+macOS (Quelle v0.3.3): "nam-mod-gui-macos" (tar.gz, braucht nichts weiter) schreibt
+"NAM mod for <Name der offiziellen .app>.app" + "<Name> (stock).app", z. B. "NAM mod for HeadRush
+MX5 2.7 Firmware Updater.app". Linux: "nam-mod-gui-linux" (braucht libSDL2) schreibt nur
 "Update_nam.img" (kein Updater - das Modell prueft patcher.build am FIT-Kopf)."""
 import glob, json, os, shutil, subprocess, sys, tarfile, time, urllib.request, zipfile
+import httpsget
 
-REPO = 'lolgab/headrush-nam-mod'
+REPO = 'lolgab/mods-for-legacy-headrush'
 if sys.platform == 'win32':
-    ASSET, EXE, SUFFIX = 'headrush-nam-gui-windows.zip', 'headrush-nam-gui-windows.exe', '.exe'
+    ASSET, EXE, SUFFIX = 'nam-mod-gui-windows.zip', 'nam-mod-gui-windows.exe', '.exe'
 elif sys.platform == 'darwin':
-    ASSET, EXE, SUFFIX = 'headrush-nam-gui-macos.tar.gz', 'headrush-nam-gui-macos', '.app'
+    ASSET, EXE, SUFFIX = 'nam-mod-gui-macos.tar.gz', 'nam-mod-gui-macos', '.app'
 else:
-    ASSET, EXE, SUFFIX = 'headrush-nam-gui-linux.tar.gz', 'headrush-nam-gui-linux', None
+    ASSET, EXE, SUFFIX = 'nam-mod-gui-linux.tar.gz', 'nam-mod-gui-linux', None
 LINUX_IMG = 'Update_nam.img'
-OUT_GLOB = 'HeadRush * Firmware Updater (NAM mod)%s' % (SUFFIX or '')
-MX5_NAME = 'HeadRush MX5 Firmware Updater (NAM mod).exe'
+NAM_PREFIX, NAM_TAG = 'NAM mod for ', ' (NAM mod)'     # neue / alte Kennzeichnung der Ausgabe
+OUT_GLOBS = [g % (SUFFIX or '') for g in ('NAM mod for HeadRush * Firmware Updater%s',
+                                          'HeadRush * Firmware Updater (NAM mod)%s')]
 # fehlende Bibliotheken: was der Nutzer installieren muss (README der NAM-Mod)
-LIB_HINT = ('On a Mac the NAM installer needs SDL2 from Homebrew: run "brew install sdl2" '
-            '(Intel Macs: "brew install curl xz sdl2") and try again.' if sys.platform == 'darwin' else
+LIB_HINT = ('macOS may have blocked the NAM installer (it is not notarized): allow it in System Settings > '
+            'Privacy & Security and try again.' if sys.platform == 'darwin' else
             'On Linux the NAM installer needs SDL2, e.g. "sudo apt install libsdl2-2.0-0" (Debian/Ubuntu) '
             'or "sudo dnf install SDL2" (Fedora), and try again.')
 
 
-def out_name(device):
-    """Ausgabename des Installers fuer ein Geraet ('MX5', 'Pedalboard', 'Gigboard') unter Windows."""
-    return MX5_NAME.replace('MX5', device)
+def stock_name(path):
+    """Dateiname ohne die NAM-Kennzeichnung (alte und neue Schreibweise)."""
+    name = os.path.basename(path)
+    return (name[len(NAM_PREFIX):] if name.startswith(NAM_PREFIX) else name).replace(NAM_TAG, '')
 
 
 def for_device(path, device):
-    """Ausgabe des Installers fuer device? Windows: "HeadRush mx5 Firmware Updater (NAM mod).exe"
-    (klein geschrieben), macOS: "HeadRush MX5 2.7 Firmware Updater (NAM mod).app"."""
-    return os.path.basename(path).lower().startswith('headrush %s ' % device.lower())
+    """Ausgabe des Installers fuer device? Windows: "NAM mod for HeadRush mx5 Firmware Updater.exe"
+    (klein geschrieben), macOS: "NAM mod for HeadRush MX5 2.7 Firmware Updater.app"."""
+    return stock_name(path).lower().startswith('headrush %s ' % device.lower())
+
+
+def stock_copy(path):
+    """Pfad der unveraenderten "(stock)"-Kopie, die der Installer neben die Ausgabe path legt."""
+    root, ext = os.path.splitext(stock_name(path))
+    return os.path.join(os.path.dirname(path), root + ' (stock)' + ext)
 
 
 def _size(path):
@@ -66,7 +77,7 @@ def latest_release():
     """(tag, Download-URL des Windows-Zips, Release-Seite)."""
     req = urllib.request.Request('https://api.github.com/repos/%s/releases/latest' % REPO,
                                  headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'mx5bridge-patcher'})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with httpsget.urlopen(req, timeout=30) as r:
         rel = json.load(r)
     for a in rel.get('assets', []):
         if a['name'] == ASSET:
@@ -83,11 +94,11 @@ def fetch(base, log, progress):
     if os.path.exists(exe):
         log('Using the NAM mod installer %s (already downloaded).' % tag)
         return exe, tag, page
-    log('Downloading the NAM mod installer %s from GitHub (lolgab/headrush-nam-mod) ...' % tag)
+    log('Downloading the NAM mod installer %s from GitHub (%s) ...' % (tag, REPO))
     os.makedirs(d, exist_ok=True)
     zpath = os.path.join(d, ASSET)
     req = urllib.request.Request(url, headers={'User-Agent': 'mx5bridge-patcher'})
-    with urllib.request.urlopen(req, timeout=60) as r, open(zpath + '.part', 'wb') as f:
+    with httpsget.urlopen(req, timeout=60) as r, open(zpath + '.part', 'wb') as f:
         total = int(r.headers.get('Content-Length') or 0)
         got, last = 0, 0
         while True:
@@ -165,13 +176,15 @@ def run(exe, workdir, log, cancelled, on_window=None, device='MX5'):
     bricht ab. Sobald die Ausgabe fertig ist, wird der Installer geschlossen: sein Fertig-Bildschirm
     bietet "Open" fuer den reinen NAM-Updater an, und genau den haben Nutzer dann statt des
     Bridge-Updaters geflasht. on_window(hwnd) bekommt sein Fenster (zum Anordnen).
-    Liefert (Pfad der "(NAM mod).exe/.app" bzw. Update_nam.img, Pfad der "(stock)"-Kopie oder None)."""
+    Liefert (Pfad der NAM-Ausgabe .exe/.app bzw. Update_nam.img, Pfad der "(stock)"-Kopie oder None)."""
     os.makedirs(workdir, exist_ok=True)
-    for old in glob.glob(os.path.join(workdir, 'HeadRush * Firmware Updater (*)*')) + [os.path.join(workdir, LINUX_IMG)]:
-        _remove(old)
+    for pat in OUT_GLOBS + ['HeadRush * Firmware Updater (*)*', LINUX_IMG]:
+        for old in glob.glob(os.path.join(workdir, pat)):
+            _remove(old)
     log('The NAM mod installer opens in its own window. In it:\n'
-        '  1. choose %s and the number of NAM instances,\n' % device +
-        '  2. click "Install NAM Mod".\n'
+        '  1. choose %s and tick "Make Anxiety OD run NAM" (MX-Edit supports this one),\n' % device +
+        '  2. leave the page-turner, USB console and remote screen unticked (they need the USB port too),\n'
+        '  3. accept the risk and click "Install".\n'
         'Then just wait: the patcher closes the NAM installer by itself and adds the bridge.\n'
         'Do NOT click "Open" in the NAM installer - that updater has no bridge.')
     errlog = open(os.path.join(workdir, 'installer.log'), 'wb')
@@ -188,7 +201,7 @@ def run(exe, workdir, log, cancelled, on_window=None, device='MX5'):
     while True:
         if cancelled():
             raise NamError('Cancelled.')
-        made = glob.glob(os.path.join(workdir, OUT_GLOB)) if SUFFIX else []
+        made = [p for g in OUT_GLOBS for p in glob.glob(os.path.join(workdir, g))] if SUFFIX else []
         # der Installer schreibt den Modellnamen klein ("HeadRush mx5 ...") - ohne Gross/Klein vergleichen
         mx5 = [p for p in made if for_device(p, device)]
         if not SUFFIX and os.path.exists(os.path.join(workdir, LINUX_IMG)):
@@ -197,9 +210,9 @@ def run(exe, workdir, log, cancelled, on_window=None, device='MX5'):
             if p not in mx5 and p not in told_other:
                 told_other.add(p)
                 log('The NAM installer built "%s" - that is not the %s. Choose %s and click '
-                    '"Install NAM Mod" again.' % (os.path.basename(p), device, device))
+                    '"Install" again.' % (os.path.basename(p), device, device))
         if mx5 and _stable(mx5[0]):
-            stock = mx5[0].replace('(NAM mod)', '(stock)') if SUFFIX else None
+            stock = stock_copy(mx5[0]) if SUFFIX else None
             # die Stock-Kopie schreibt der Installer direkt danach - kurz darauf warten
             for _ in range(20 if stock else 0):
                 if os.path.exists(stock) and _stable(stock, 0.5):

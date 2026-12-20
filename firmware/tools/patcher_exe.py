@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Patcher als EXE bauen (eine Datei, kein Python beim Nutzer noetig).
 
-Aufruf:   python tools\\patcher_exe.py           (braucht: pip install pyinstaller pillow)
+Aufruf:   python tools\\patcher_exe.py           (braucht: pip install pyinstaller pillow certifi)
 Ergebnis: <Quellcode>\\exe\\MX5Bridge_Patcher.exe (Zwischendateien in exe\\build, werden geloescht);
           unter macOS exe/MX5Bridge_Patcher.app, unter Linux exe/MX5Bridge_Patcher (eine Datei).
           PyInstaller baut nur fuer das System, auf dem es laeuft - Mac/Linux baut der Workflow
@@ -60,6 +60,7 @@ def main():
     mit testing.flag - bietet auch Pedalboard und Gigboard an)."""
     testing = '--testing' in sys.argv[1:]
     name = 'HeadRush_Bridge_Testing_Patcher' if testing else 'MX5Bridge_Patcher'
+    import certifi   # muss mit ins Programm (httpsget.py), sonst scheitern Downloads auf Mac/Linux
     os.makedirs(OUT, exist_ok=True)
     make_icon()
     work = os.path.join(OUT, 'build_' + name)
@@ -78,7 +79,8 @@ def main():
            '--distpath', OUT, '--workpath', work, '--specpath', work,
            '--add-data', os.path.join(Q, 'mod') + sep + 'mod',
            '--add-data', os.path.join(Q, 'bin', 'sqlite3') + sep + 'bin',
-           '--add-data', icon + sep + '.']
+           '--add-data', icon + sep + '.',
+           '--hidden-import', 'certifi', '--collect-data', 'certifi']
     cmd += ['--osx-bundle-identifier', 'com.tict4x.mx5bridge.patcher'] if mac else ['--onefile']
     if testing:
         flag = os.path.join(work, 'testing.flag')
